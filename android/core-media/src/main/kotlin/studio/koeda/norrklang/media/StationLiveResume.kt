@@ -43,6 +43,9 @@ internal class StationLiveResume(
     /** How long the current station has been paused since it last connected. */
     private var behindMs = 0L
 
+    /** Whether the player was idle at its last state change. */
+    private var idle = player.playbackState == Player.STATE_IDLE
+
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         // A new item is a fresh connection, and so is the repeat that
         // reconnects a station; a restored queue arrives paused.
@@ -56,8 +59,12 @@ internal class StationLiveResume(
         onPlayingChanged()
 
     override fun onPlaybackStateChanged(playbackState: Int) {
-        if (playbackState != Player.STATE_IDLE) return
-        // Stopped or failed: whatever prepares next connects afresh.
+        val wasIdle = idle
+        idle = playbackState == Player.STATE_IDLE
+        if (!wasIdle || idle) return
+        // Prepared after a stop or a failure: a fresh connection, and the
+        // time spent idle put nothing in a buffer. A play button prepares
+        // an idle player before it plays, so this comes ahead of that play.
         behindMs = 0L
         if (pausedSince != null) pausedSince = now()
     }

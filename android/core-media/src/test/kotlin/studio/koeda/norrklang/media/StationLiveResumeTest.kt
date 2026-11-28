@@ -235,17 +235,47 @@ class StationLiveResumeTest {
         assertEquals(emptyList(), player.calls)
     }
 
+    private fun setState(value: Int) {
+        player.state = value
+        resume.onPlaybackStateChanged(value)
+    }
+
     @Test
     fun `time paused before a failure does not count after recovery`() {
         play(station)
         setPlayWhenReady(false)
         clock += StationLiveResume.RESUME_LIVE_AFTER_MS * 10
-        player.state = Player.STATE_IDLE
-        resume.onPlaybackStateChanged(Player.STATE_IDLE)
-        player.state = Player.STATE_READY
+        setState(Player.STATE_IDLE)
+        setState(Player.STATE_BUFFERING)
         clock += StationLiveResume.RESUME_LIVE_AFTER_MS - 1
         setPlayWhenReady(true)
 
         assertEquals(emptyList(), player.calls)
+    }
+
+    @Test
+    fun `play on a failed station does not reconnect what play just prepared`() {
+        play(station)
+        setPlayWhenReady(false)
+        setState(Player.STATE_IDLE)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS * 10
+        // The play button on an idle player: prepare, then play.
+        setState(Player.STATE_BUFFERING)
+        setPlayWhenReady(true)
+
+        assertEquals(emptyList(), player.calls)
+    }
+
+    @Test
+    fun `a pause after recovery counts from the reconnect`() {
+        play(station)
+        setPlayWhenReady(false)
+        setState(Player.STATE_IDLE)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS * 10
+        setState(Player.STATE_BUFFERING)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS
+        setPlayWhenReady(true)
+
+        assertEquals(listOf("seekTo(0)"), player.calls)
     }
 }
