@@ -85,10 +85,12 @@ internal class StationLiveResume(
         // Idle means a failed load; PlaybackRecoveryListener prepares afresh.
         if (player.playbackState == Player.STATE_IDLE) return
         if (behindMs < RESUME_LIVE_AFTER_MS) return
-        // Live is true for an ICY stream and for a live HLS playlist.
-        if (!player.isCurrentMediaItemLive) return
+        // Live is true for an ICY stream and for a live HLS playlist. It is
+        // false too for a station still connecting, which has nothing
+        // buffered: either way the time paused so far is not lag.
+        val live = player.isCurrentMediaItemLive
         behindMs = 0L
-        goLive()
+        if (live) goLive()
     }
 
     /** Asked to play and not held back, as it is during a phone call. */

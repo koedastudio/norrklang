@@ -191,6 +191,24 @@ class StationLiveResumeTest {
     }
 
     @Test
+    fun `a wait before a station connected is not counted against a later pause`() {
+        player.live = false
+        player.state = Player.STATE_BUFFERING
+        player.currentItem = station
+        player.ready = false
+        player.positionMs = 0L
+        resume.onMediaItemTransition(station, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS
+        setPlayWhenReady(true)
+        player.live = true
+        setPlayWhenReady(false)
+        clock += 1
+        setPlayWhenReady(true)
+
+        assertEquals(emptyList(), player.calls)
+    }
+
+    @Test
     fun `short pauses add up to a live resume`() {
         play(station)
         repeat(2) {
