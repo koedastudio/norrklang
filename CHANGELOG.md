@@ -9,9 +9,9 @@ is the single source of truth).
 
 ### Fixed
 
-- Radio: play after a pause of half a minute or more, or after a start with
-  the last station paused, reconnects and plays live instead of what was on
-  air when the pause began (#26).
+- Radio: play after half a minute or more of pauses or phone calls, or after
+  a start with the last station paused, reconnects and plays live instead of
+  what was on air when the pause began (#26).
 
 ## [1.6.0] — 2026-11-18
 ### Added

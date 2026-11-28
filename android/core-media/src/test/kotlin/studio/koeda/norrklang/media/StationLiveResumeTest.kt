@@ -10,10 +10,14 @@ class StationLiveResumeTest {
     private class ResumePlayer : FakePlayer() {
         var ready = false
         var seekable = false
+        var live = true
+        var suppression = Player.PLAYBACK_SUPPRESSION_REASON_NONE
         /** Player calls that would go live. */
         val calls = mutableListOf<String>()
         override fun getPlayWhenReady() = ready
+        override fun getPlaybackSuppressionReason() = suppression
         override fun isCurrentMediaItemSeekable() = seekable
+        override fun isCurrentMediaItemLive() = live
         override fun seekToDefaultPosition() {
             calls += "seekToDefaultPosition"
         }
@@ -49,6 +53,16 @@ class StationLiveResumeTest {
     private fun setPlayWhenReady(value: Boolean) {
         player.ready = value
         resume.onPlayWhenReadyChanged(value, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+    }
+
+    /** A phone call: the player keeps playWhenReady and reports a suppression reason. */
+    private fun setSuppressed(value: Boolean) {
+        player.suppression = if (value) {
+            Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+        } else {
+            Player.PLAYBACK_SUPPRESSION_REASON_NONE
+        }
+        resume.onPlaybackSuppressionReasonChanged(player.suppression)
     }
 
     @Test
@@ -135,6 +149,101 @@ class StationLiveResumeTest {
         clock += StationLiveResume.RESUME_LIVE_AFTER_MS
         player.currentItem = station
         resume.onMediaItemTransition(station, Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
+        setPlayWhenReady(true)
+
+        assertEquals(emptyList(), player.calls)
+    }
+
+    @Test
+    fun `a station resumes live after a long phone call`() {
+        play(station)
+        setSuppressed(true)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS
+        setSuppressed(false)
+
+        assertEquals(listOf("seekTo(0)"), player.calls)
+    }
+
+    @Test
+    fun `a pause during a phone call counts once, from where the call began`() {
+        play(station)
+        setSuppressed(true)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS / 2
+        setPlayWhenReady(false)
+        setSuppressed(false)
+        assertEquals(emptyList(), player.calls)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS / 2
+        setPlayWhenReady(true)
+
+        assertEquals(listOf("seekTo(0)"), player.calls)
+    }
+
+    @Test
+    fun `a station that is not live resumes where it was paused`() {
+        player.seekable = true
+        player.live = false
+        play(station)
+        setPlayWhenReady(false)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS * 10
+        setPlayWhenReady(true)
+
+        assertEquals(emptyList(), player.calls)
+    }
+
+    @Test
+    fun `short pauses add up to a live resume`() {
+        play(station)
+        repeat(2) {
+            setPlayWhenReady(false)
+            clock += StationLiveResume.RESUME_LIVE_AFTER_MS / 2 - 1
+            setPlayWhenReady(true)
+            clock += 60_000L
+        }
+        assertEquals(emptyList(), player.calls)
+        setPlayWhenReady(false)
+        clock += 2
+        setPlayWhenReady(true)
+
+        assertEquals(listOf("seekTo(0)"), player.calls)
+    }
+
+    @Test
+    fun `the paused time starts over after a live resume`() {
+        play(station)
+        setPlayWhenReady(false)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS
+        setPlayWhenReady(true)
+        player.calls.clear()
+        setPlayWhenReady(false)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS - 1
+        setPlayWhenReady(true)
+
+        assertEquals(emptyList(), player.calls)
+    }
+
+    @Test
+    fun `the paused time starts over when the station reconnects`() {
+        play(station)
+        setPlayWhenReady(false)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS - 1
+        setPlayWhenReady(true)
+        resume.onMediaItemTransition(station, Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+        setPlayWhenReady(false)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS - 1
+        setPlayWhenReady(true)
+
+        assertEquals(emptyList(), player.calls)
+    }
+
+    @Test
+    fun `time paused before a failure does not count after recovery`() {
+        play(station)
+        setPlayWhenReady(false)
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS * 10
+        player.state = Player.STATE_IDLE
+        resume.onPlaybackStateChanged(Player.STATE_IDLE)
+        player.state = Player.STATE_READY
+        clock += StationLiveResume.RESUME_LIVE_AFTER_MS - 1
         setPlayWhenReady(true)
 
         assertEquals(emptyList(), player.calls)
