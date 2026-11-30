@@ -12,6 +12,11 @@ is the single source of truth).
 - Radio: play after half a minute or more of pauses or phone calls, or after
   a start with the last station paused, reconnects and plays live instead of
   what was on air when the pause began (#26).
+- Radio: a paused live stream station (not HLS, not a file) stops filling
+  its three-minute buffer: it reads at most about a megabyte more, plus what
+  the connection holds, instead of three minutes of audio that a later play
+  throws away, both after a pause and after a start with the last station
+  paused (#29).
 
 ## [1.6.0] — 2026-11-18
 ### Added
