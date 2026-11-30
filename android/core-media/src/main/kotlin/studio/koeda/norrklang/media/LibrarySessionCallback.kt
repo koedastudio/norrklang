@@ -257,9 +257,21 @@ internal class LibrarySessionCallback(
         mediaItems: List<MediaItem>,
         startIndex: Int,
         startPositionMs: Long,
-    ): ListenableFuture<MediaItemsWithStartPosition> = resolved {
+    ): ListenableFuture<MediaItemsWithStartPosition> {
+        recordAssistantRequest(mediaItems)
+        return resolved {
+            setMediaItems(mediaSession, mediaItems, startIndex, startPositionMs)
+        }
+    }
+
+    private suspend fun setMediaItems(
+        mediaSession: MediaSession,
+        mediaItems: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ): MediaItemsWithStartPosition {
         val failsEmpty = emptyMayBeFailure(mediaItems)
-        connected(mediaSession, failedSilently = { failsEmpty && it.mediaItems.isEmpty() }) {
+        return connected(mediaSession, failedSilently = { failsEmpty && it.mediaItems.isEmpty() }) {
             queueFor(mediaItems, startIndex, startPositionMs)
         }.also {
             // A failed future leaves the current queue playing; an empty success would replace it with silence.
@@ -400,7 +412,28 @@ internal class LibrarySessionCallback(
         val resolved = runSuspendCatching { voiceSearch.resolve(voiceRequest(item)) }
             .onFailure { Diagnostics.record("voice-search", it) }
             .getOrThrow()
+        Diagnostics.record(
+            "voice-search",
+            when (resolved) {
+                null -> "no match"
+                is VoiceSearchResolver.Station -> "station"
+                is VoiceSearchResolver.Queue -> "${resolved.tracks.size} tracks from ${resolved.container}"
+            },
+        )
         return resolved ?: throw IllegalArgumentException("No match for voice query")
+    }
+
+    /**
+     * Recorded on arrival, before anything can stall or fail: on a car we
+     * can't debug, it tells a request the assistant never delivered from one
+     * that got lost here (#28).
+     */
+    private fun recordAssistantRequest(mediaItems: List<MediaItem>) {
+        val item = mediaItems.singleOrNull()?.takeIf { it.mediaId.isEmpty() } ?: return
+        Diagnostics.record(
+            "voice-request",
+            if (isVoiceRequest(item)) voiceRequest(item).toString() else "unsupported: by uri",
+        )
     }
 
     private fun voiceRequest(item: MediaItem): VoiceSearchResolver.Request {
