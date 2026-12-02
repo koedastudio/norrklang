@@ -30,6 +30,19 @@ class PausedStationLoadControlTest {
         }
     }
 
+    /** Single-item timelines in a row, as a station queue is. */
+    private class Queue(private val items: List<Timeline>) : Timeline() {
+        override fun getWindowCount() = items.size
+        override fun getWindow(windowIndex: Int, window: Window, defaultPositionProjectionUs: Long): Window =
+            items[windowIndex].getWindow(0, window, defaultPositionProjectionUs)
+        override fun getPeriodCount() = items.size
+        override fun getPeriod(periodIndex: Int, period: Period, setIds: Boolean): Period =
+            items[periodIndex].getPeriod(0, period, setIds).also { it.windowIndex = periodIndex }
+        override fun getIndexOfPeriod(uid: Any): Int =
+            (uid as? Int)?.takeIf { it in items.indices } ?: C.INDEX_UNSET
+        override fun getUidOfPeriod(periodIndex: Int): Any = periodIndex
+    }
+
     private val delegate = Delegate()
     private val loadControl = PausedStationLoadControl(delegate)
 
@@ -52,12 +65,13 @@ class PausedStationLoadControlTest {
         timeline: Timeline,
         playWhenReady: Boolean,
         periodUid: Any = timeline.getUidOfPeriod(0),
+        bufferedDurationUs: Long = 10_000_000L,
     ) = LoadControl.Parameters(
         PlayerId.UNSET,
         timeline,
         MediaPeriodId(periodUid),
         /* playbackPositionUs = */ 0L,
-        /* bufferedDurationUs = */ 10_000_000L,
+        bufferedDurationUs,
         /* playbackSpeed = */ 1f,
         playWhenReady,
         /* rebuffering = */ false,
@@ -75,6 +89,13 @@ class PausedStationLoadControlTest {
     fun `a paused station stops loading`() {
         assertFalse(shouldContinueLoading(station, playWhenReady = false))
         assertEquals(0, delegate.asked)
+    }
+
+    @Test
+    fun `a paused station with nothing buffered keeps loading as the delegate says`() {
+        val empty = parameters(station, playWhenReady = false, bufferedDurationUs = 0L)
+        assertTrue(loadControl.shouldContinueLoading(empty))
+        assertEquals(1, delegate.asked)
     }
 
     @Test
@@ -120,6 +141,15 @@ class PausedStationLoadControlTest {
             Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS,
         )
         assertTrue(shouldContinueLoading(track, playWhenReady = true))
+        assertEquals(1, delegate.asked)
+    }
+
+    @Test
+    fun `a station queue is judged by the station being loaded`() {
+        val queue = Queue(listOf(hlsStation, station))
+        assertTrue(shouldContinueLoading(queue, playWhenReady = false, periodUid = 0))
+        assertEquals(1, delegate.asked)
+        assertFalse(shouldContinueLoading(queue, playWhenReady = false, periodUid = 1))
         assertEquals(1, delegate.asked)
     }
 

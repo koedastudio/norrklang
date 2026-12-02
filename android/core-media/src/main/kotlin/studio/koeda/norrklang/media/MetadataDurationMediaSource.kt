@@ -6,6 +6,7 @@ import androidx.media3.common.DataReader
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.source.BundledExtractorsAdapter
@@ -42,14 +43,15 @@ import androidx.media3.extractor.SeekMap
  *  - the timeline window gets it too (source level), which keeps the seek
  *    bar even when the period never sees that seek map (ICY streams).
  *
- * Items without a known duration (radio) go through the default factory
- * with [liveExtractorsFactory].
+ * Items without a known duration (radio) use [liveExtractorsFactory]: HLS
+ * through the default factory, a stream through one that asks the load
+ * control often enough for [PausedStationLoadControl] to stop it promptly.
  */
 @UnstableApi
 internal class MetadataDurationMediaSourceFactory(
     private val dataSourceFactory: DataSource.Factory,
     private val extractorsFactory: ExtractorsFactory,
-    liveExtractorsFactory: ExtractorsFactory,
+    private val liveExtractorsFactory: ExtractorsFactory,
     private var loadErrorHandlingPolicy: LoadErrorHandlingPolicy,
 ) : MediaSource.Factory {
 
@@ -75,7 +77,7 @@ internal class MetadataDurationMediaSourceFactory(
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         val durationMs = mediaItem.mediaMetadata.durationMs
-        if (durationMs == null || durationMs <= 0) return delegate.createMediaSource(mediaItem)
+        if (durationMs == null || durationMs <= 0) return createLiveMediaSource(mediaItem)
         val durationUs = durationMs * 1000
         val extractorFactory = ProgressiveMediaExtractor.Factory {
             MetadataDurationExtractor(BundledExtractorsAdapter(extractorsFactory), durationUs)
@@ -84,6 +86,24 @@ internal class MetadataDurationMediaSourceFactory(
             .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
         drmSessionManagerProvider?.let(progressive::setDrmSessionManagerProvider)
         return MetadataDurationMediaSource(progressive.createMediaSource(mediaItem), durationUs)
+    }
+
+    private fun createLiveMediaSource(mediaItem: MediaItem): MediaSource {
+        val config = mediaItem.localConfiguration
+        // The same test the default factory picks a progressive source by.
+        val progressive = config != null &&
+            Util.inferContentTypeForUriAndMimeType(config.uri, config.mimeType) == C.CONTENT_TYPE_OTHER
+        if (!progressive) return delegate.createMediaSource(mediaItem)
+        val factory = ProgressiveMediaSource.Factory(dataSourceFactory, liveExtractorsFactory)
+            .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+            .setContinueLoadingCheckIntervalBytes(LIVE_LOAD_CHECK_INTERVAL_BYTES)
+        drmSessionManagerProvider?.let(factory::setDrmSessionManagerProvider)
+        return factory.createMediaSource(mediaItem)
+    }
+
+    private companion object {
+        /** Bounds what a paused stream still reads; the default is 1 MB. */
+        const val LIVE_LOAD_CHECK_INTERVAL_BYTES = 64 * 1024
     }
 }
 
