@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants
@@ -20,6 +21,7 @@ import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -57,14 +59,19 @@ internal class LibrarySessionCallback(
     private val buildTrack: (Track, MediaId.Container?) -> MediaItem = MediaItemFactory::playableTrack,
 ) : MediaLibrarySession.Callback {
 
+    private val seenControllers = ConcurrentHashMap.newKeySet<String>()
+
     // Deliberately accepts every controller: the car media hosts ARE
     // third-party controllers, and the custom commands exist precisely so
     // they can render our buttons. Gating on package name would break the car.
     override fun onConnect(
         session: MediaSession,
         controller: ControllerInfo,
-    ): MediaSession.ConnectionResult =
-        MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+    ): MediaSession.ConnectionResult {
+        if (seenControllers.add(controller.packageName)) {
+            Diagnostics.record("controller", "connected ${controller.packageName}")
+        }
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
             .setAvailableSessionCommands(
                 MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
                     .buildUpon()
@@ -75,6 +82,22 @@ internal class LibrarySessionCallback(
                     .build(),
             )
             .build()
+    }
+
+    // The earliest hook for a queue request: one logged here but not in
+    // onSetMediaItems was dropped in between (#28).
+    override fun onPlayerCommandRequest(
+        session: MediaSession,
+        controller: ControllerInfo,
+        playerCommand: Int,
+    ): Int {
+        if (playerCommand == Player.COMMAND_SET_MEDIA_ITEM ||
+            playerCommand == Player.COMMAND_CHANGE_MEDIA_ITEMS
+        ) {
+            Diagnostics.record("queue-command", "$playerCommand from ${controller.packageName}")
+        }
+        return SessionResult.RESULT_SUCCESS
+    }
 
     override fun onCustomCommand(
         session: MediaSession,
@@ -275,7 +298,13 @@ internal class LibrarySessionCallback(
             queueFor(mediaItems, startIndex, startPositionMs)
         }.also {
             // A failed future leaves the current queue playing; an empty success would replace it with silence.
-            if (it.mediaItems.isEmpty()) throw IllegalArgumentException("Nothing to play")
+            if (it.mediaItems.isEmpty()) {
+                Diagnostics.record(
+                    "queue-request",
+                    "nothing to play: ${mediaItems.size} items, first id '${mediaItems.firstOrNull()?.mediaId}'",
+                )
+                throw IllegalArgumentException("Nothing to play")
+            }
         }
     }
 
@@ -326,6 +355,7 @@ internal class LibrarySessionCallback(
         query: String,
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<Void>> = resolved {
+        Diagnostics.record("search", "'$query' from ${browser.packageName}")
         library {
             val results = offMain { searchItems(query) }
             session.notifySearchResultChanged(browser, query, results.size, params)
