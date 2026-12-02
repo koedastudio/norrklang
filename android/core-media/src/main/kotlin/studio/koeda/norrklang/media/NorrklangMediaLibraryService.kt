@@ -206,14 +206,19 @@ class NorrklangMediaLibraryService : MediaLibraryService() {
         // peeks 1000 frames before playing, ~18 s at a live stream's pace.
         val liveExtractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                MIN_BUFFER_MS,
-                MAX_BUFFER_MS,
-                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
-            )
-            .build()
+        // A paused ICY station stops loading instead: after a long pause play
+        // reconnects and drops the buffer (StationLiveResume), and a short
+        // pause still has the connection's backlog to play.
+        val loadControl = PausedStationLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    MIN_BUFFER_MS,
+                    MAX_BUFFER_MS,
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                )
+                .build(),
+        )
 
         val exoPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(
@@ -256,6 +261,8 @@ class NorrklangMediaLibraryService : MediaLibraryService() {
         // A station paused for a while, or restored paused at start, plays
         // live again on play rather than the audio from the moment it paused.
         exoPlayer.addListener(StationLiveResume(exoPlayer))
+        // Tells the load control about phone calls, which pause without pausing.
+        exoPlayer.addListener(loadControl)
         return AuthGatePlayer(ShuffleFromCurrentPlayer(exoPlayer)) { error ->
             RadioErrors.present(this, exoPlayer.currentMediaItem, error)
         }
