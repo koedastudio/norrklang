@@ -6,7 +6,6 @@ import android.os.Bundle
 import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants
@@ -69,9 +68,15 @@ internal class LibrarySessionCallback(
         controller: ControllerInfo,
     ): MediaSession.ConnectionResult {
         if (seenControllers.add(controller.packageName)) {
-            Diagnostics.record("controller", "connected ${controller.packageName}")
+            Diagnostics.record(
+                "controller",
+                "connected ${controller.packageName}${if (controller.isTrusted) "" else " (untrusted)"}",
+            )
         }
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+            // Media3 1.11 makes untrusted controllers read-only by default, and
+            // the car's assistant is one (its package isn't visible to us) (#28).
+            .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
             .setAvailableSessionCommands(
                 MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
                     .buildUpon()
@@ -82,21 +87,6 @@ internal class LibrarySessionCallback(
                     .build(),
             )
             .build()
-    }
-
-    // The earliest hook for a queue request: one logged here but not in
-    // onSetMediaItems was dropped in between (#28).
-    override fun onPlayerCommandRequest(
-        session: MediaSession,
-        controller: ControllerInfo,
-        playerCommand: Int,
-    ): Int {
-        if (playerCommand == Player.COMMAND_SET_MEDIA_ITEM ||
-            playerCommand == Player.COMMAND_CHANGE_MEDIA_ITEMS
-        ) {
-            Diagnostics.record("queue-command", "$playerCommand from ${controller.packageName}")
-        }
-        return SessionResult.RESULT_SUCCESS
     }
 
     override fun onCustomCommand(

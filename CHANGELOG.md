@@ -13,6 +13,8 @@ is the single source of truth).
   a start with the last station paused, reconnects and plays live instead of
   what was on air when the pause began (#26).
 - Radio: a paused stream station (not HLS) stops downloading (#29).
+- Voice commands from Google Assistant and Gemini reach the app again; 1.6.0
+  dropped them (#28).
 
 ## [1.6.0] — 2026-11-18
 ### Added
