@@ -96,6 +96,17 @@ Privacy policy: https://norrklang.app/privacy
 
 ## Release notes ("What's new", ≤ 500 characters)
 
+For the 1.6.1 release:
+
+```
+Fixes:
+• Voice commands from Google Assistant and Gemini work again — play
+requests, pause and next were ignored in 1.6.0
+• Radio: play after a long pause or a phone call is live again, not what
+was on air when you paused
+• Radio: a paused station stops downloading (HLS stations excepted)
+```
+
 For the 1.6.0 release:
 
 ```
