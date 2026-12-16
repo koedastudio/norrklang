@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow semver (`norrklang.version` in `android/gradle.properties`
 is the single source of truth).
 
+## [1.6.2] — 2026-12-16
+
+### Fixed
+
+- Voice: playlists are found by name, also partial or misheard (#31).
+
 ## [1.6.1] — 2026-12-09
 
 ### Fixed

@@ -152,6 +152,89 @@ class VoiceSearchResolverTest {
         assertEquals(MediaId.Playlist("pl-1"), queue?.container)
     }
 
+    /** Playlists by id to name; each holds one track, "tr-<id>". */
+    private fun playlistRepo(vararg names: Pair<String, String>, search: SearchResults = results()) =
+        object : FakeMusicRepository() {
+            override suspend fun playlists() =
+                names.map { (id, name) -> Playlist(id, name, trackCount = 1, durationSec = 60, artworkUrl = null) }
+            override suspend fun playlist(id: String) =
+                PlaylistDetail(Playlist(id, "x", 1, 60, null), listOf(stubTrack("tr-$id")))
+            override suspend fun search(query: String) = search
+        }
+
+    @Test
+    fun `an unstructured request finds a playlist despite punctuation in its name`() = runTest {
+        val repo = playlistRepo("pl-1" to "Virginie - Daily Mix 1", "pl-2" to "Virginie - Daily Mix 2")
+        val queue = resolver(repo).queue(Request(query = "virginie daily mix 2"))
+        assertEquals(MediaId.Playlist("pl-2"), queue?.container)
+        assertEquals(listOf("tr-pl-2"), queue?.tracks?.map { it.id })
+    }
+
+    @Test
+    fun `a missed album focus falls back to the playlist holding every spoken word`() = runTest {
+        val repo = playlistRepo("pl-1" to "Virginie - Daily Mix 1", "pl-2" to "Virginie - Daily Mix 2")
+        val queue = resolver(repo).queue(
+            Request(query = "daily mix 2", focus = Focus.Album, artist = "Luis Masters", album = "Daily Mix 2"),
+        )
+        assertEquals(MediaId.Playlist("pl-2"), queue?.container)
+    }
+
+    @Test
+    fun `a partial playlist name prefers the shortest playlist name`() = runTest {
+        val repo = playlistRepo("pl-1" to "Virginie - Daily Mix 2 (old)", "pl-2" to "Virginie - Daily Mix 2", "pl-3" to "Mix 2")
+        val queue = resolver(repo).queue(Request(query = "daily mix 2"))
+        assertEquals(MediaId.Playlist("pl-2"), queue?.container)
+    }
+
+    @Test
+    fun `a partial playlist name beats the fuzzy library fallback but not an exact hit`() = runTest {
+        val exact = stubTrack("tr-1").copy(title = "Road")
+        val repo = playlistRepo("pl-1" to "Road Trip", search = results(tracks = listOf(exact)))
+        assertEquals(listOf(exact), resolver(repo).queue(Request(query = "road"))?.tracks)
+        val fuzzy = playlistRepo(
+            "pl-1" to "Road Trip",
+            search = results(tracks = listOf(stubTrack("tr-2").copy(title = "Road to Nowhere"))),
+        )
+        assertEquals(MediaId.Playlist("pl-1"), resolver(fuzzy).queue(Request(query = "road"))?.container)
+    }
+
+    @Test
+    fun `a misheard playlist name plays the closest playlist when nothing else matches`() = runTest {
+        val repo = playlistRepo("pl-1" to "Virginie - Daily Mix 1", "pl-2" to "Virginie - Daily Mix 2")
+        for (heard in listOf("virginie daily list 2", "daily list 2", "virginia dayly mix 2")) {
+            val queue = resolver(repo).queue(Request(query = heard))
+            assertEquals(MediaId.Playlist("pl-2"), queue?.container, heard)
+        }
+        val focused = resolver(repo).queue(
+            Request(query = "virginie daily list 2", focus = Focus.Playlist, playlist = "Virginie Daily List 2"),
+        )
+        assertEquals(MediaId.Playlist("pl-2"), focused?.container)
+    }
+
+    @Test
+    fun `a misheard playlist name prefers exact words over typo matches`() = runTest {
+        val repo = playlistRepo("pl-1" to "Virginia - Daily Mix 2", "pl-2" to "Virginie - Daily Mix 2")
+        assertEquals(
+            MediaId.Playlist("pl-2"),
+            resolver(repo).queue(Request(query = "virginie daily list 2"))?.container,
+        )
+        assertEquals(
+            MediaId.Playlist("pl-1"),
+            resolver(repo).queue(Request(query = "virginia daily list 2"))?.container,
+        )
+    }
+
+    @Test
+    fun `a misheard playlist name never beats a library hit or crosses a number`() = runTest {
+        val track = stubTrack("tr-1").copy(title = "Daily List")
+        val library = playlistRepo("pl-2" to "Virginie - Daily Mix 2", search = results(tracks = listOf(track)))
+        assertEquals(listOf(track), resolver(library).queue(Request(query = "virginie daily list 2"))?.tracks)
+        val repo = playlistRepo("pl-2" to "Virginie - Daily Mix 2", "pl-9" to "Summer")
+        assertNull(resolver(repo).queue(Request(query = "virginie daily mix 3")))
+        assertNull(resolver(repo).queue(Request(query = "sum")))
+        assertNull(resolver(repo).queue(Request(query = "winter daily")))
+    }
+
     @Test
     fun `genre focus resolves through the catalog mix container`() = runTest {
         val jazz = listOf(stubTrack("tr-1"))
@@ -291,5 +374,13 @@ class VoiceSearchResolverTest {
             VoiceSearchResolver.voiceKey("the  Beatles "),
             VoiceSearchResolver.voiceKey("Beatles"),
         )
+    }
+
+    @Test
+    fun `voice key tolerates punctuation and accents, keeps a name of symbols only`() {
+        assertEquals("virginie daily mix 2", VoiceSearchResolver.voiceKey("Virginie - Daily Mix 2"))
+        assertEquals("beyonce", VoiceSearchResolver.voiceKey("Beyoncé"))
+        assertEquals("dont stop", VoiceSearchResolver.voiceKey("Don't Stop!"))
+        assertEquals("÷", VoiceSearchResolver.voiceKey(" ÷ "))
     }
 }

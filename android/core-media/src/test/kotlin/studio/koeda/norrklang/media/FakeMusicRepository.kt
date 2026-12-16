@@ -61,7 +61,7 @@ internal open class FakeMusicRepository : MusicRepository {
     override suspend fun setTrackFavorite(trackId: String, favorite: Boolean) = error("unused")
     override suspend fun setAlbumFavorite(albumId: String, favorite: Boolean) = error("unused")
     override suspend fun album(id: String): AlbumDetail = error("unused")
-    override suspend fun playlists(): List<Playlist> = error("unused")
+    override suspend fun playlists(): List<Playlist> = emptyList()
     override suspend fun playlist(id: String): PlaylistDetail = error("unused")
     override suspend fun track(id: String): Track = error("unused")
     override suspend fun search(query: String): SearchResults = error("unused")

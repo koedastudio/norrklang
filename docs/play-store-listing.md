@@ -96,6 +96,13 @@ Privacy policy: https://norrklang.app/privacy
 
 ## Release notes ("What's new", ≤ 500 characters)
 
+For the 1.6.2 release:
+
+```
+Fixes:
+• Voice: playlists are found by name, also partial or misheard
+```
+
 For the 1.6.1 release:
 
 ```
